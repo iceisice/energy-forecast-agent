@@ -289,7 +289,7 @@ function App() {
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               <Bot size={28} color="#1e3a8a" />
-              <h2 style={{ margin: 0 }}>AI 수요 리스크 분석 에이전트 (OOD + RAG)</h2>
+              <h2 style={{ margin: 0, color: '#0f172a', fontWeight: 700 }}>AI 수요 리스크 분석 에이전트 (OOD + RAG)</h2>
             </div>
             {agentResult && (
               <span
