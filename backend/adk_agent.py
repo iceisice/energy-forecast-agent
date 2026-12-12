@@ -1,3 +1,4 @@
+import re
 import os
 import sys
 import json
@@ -81,6 +82,13 @@ class ADKEnergyAgent:
             return {k: self._extract_payload(v) for k, v in obj.items()}
         return obj
 
+    def _clean_report(self, text: str) -> str:
+        text = re.sub(r'^#{1,6}\s*(.+)$', r'[\1]', text, flags=re.MULTILINE)
+        text = text.replace('**', '')
+        text = re.sub(r'^[\*\-]\s+', '• ', text, flags=re.MULTILINE)
+        text = re.sub(r'^\s+[\*\-]\s+', '  └ ', text, flags=re.MULTILINE)
+        return text.strip()
+
     async def _run_with_model(self, model_name: str, user_query: str) -> dict:
         agent = LlmAgent(
             name="grid_risk_adk_agent",
@@ -143,7 +151,7 @@ class ADKEnergyAgent:
         if not tool_called:
             raise RuntimeError("MCP 도구(predict_and_detect_ood)가 호출되지 않았습니다.")
 
-        report_text = "\n".join(final_report_parts).strip()
+        report_text = self._clean_report("\n".join(final_report_parts))
         if not report_text:
             raise RuntimeError("모델이 빈 리포트를 반환했습니다.")
 
