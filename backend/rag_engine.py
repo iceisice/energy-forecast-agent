@@ -1,4 +1,4 @@
-﻿import os
+import os
 import re
 import glob
 from sklearn.feature_extraction.text import TfidfVectorizer
