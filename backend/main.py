@@ -5,7 +5,7 @@ import joblib
 import pandas as pd
 import os
 from dotenv import load_dotenv
-from energy_agent import EnergyAgent
+from adk_agent import ADKEnergyAgent
 
 load_dotenv()
 
@@ -35,9 +35,9 @@ except Exception:
 agent = None
 if os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"):
     try:
-        agent = EnergyAgent()
+        agent = ADKEnergyAgent()
     except Exception as e:
-        print(f"Failed to initialize Agent: {e}")
+        print(f"Failed to initialize ADK Agent: {e}")
 
 
 class PredictRequest(BaseModel):
@@ -91,15 +91,15 @@ def predict(request: PredictRequest):
 
 
 @app.post("/api/agent/analyze")
-def analyze_agent(request: AgentRequest):
+async def analyze_agent(request: AgentRequest):
     global agent
     if agent is None:
         if os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"):
-            agent = EnergyAgent()
+            agent = ADKEnergyAgent()
         else:
             raise HTTPException(status_code=500, detail="GEMINI_API_KEY 환경변수가 설정되지 않았습니다.")
     try:
-        return agent.analyze(request.query)
+        return await agent.analyze(request.query)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

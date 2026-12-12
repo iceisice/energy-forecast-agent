@@ -10,3 +10,5 @@ langchain-google-genai
 chromadb
 sentence-transformers
 python-dotenv
+mcp[cli]>=1.2.0
+google-adk>=0.1.0
