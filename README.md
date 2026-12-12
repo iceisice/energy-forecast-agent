@@ -23,7 +23,7 @@
        │
        └── (분포 이탈 OOD 감지) ─► [Google ADK Agent (/api/agent/analyze)]
                                     ├─ 1단계: MCP Server (mcp_server.py) 분리 연동 (stdio / MCPToolset)
-                                    ├─ 2단계: TF-IDF (char_wb) 경량 로컬 RAG 매뉴얼 검색
+                                    ├─ 2단계: H2 섹션 청킹 기반 TF-IDF 로컬 RAG 매뉴얼 검색
                                     └─ 3단계: 라운드로빈 멀티 모델 풀 & 자동 폴백 리포트 생성
 ```
 
@@ -40,7 +40,7 @@
 ### 2. OOD(분포 이탈) 탐지 & Google ADK·MCP 기반 AI 리스크 진단 에이전트
 - **정량적 OOD 가드레일:** 트리 모델의 외삽(Extrapolation) 한계를 보완하기 위해 학습 데이터 1%·99% 백분위수 임계치(기온 -7.4°C ~ 32.5°C, 습도 27.4% ~ 96.0%)를 기준으로 극단적 폭염·한파 입력을 실시간 탐지
 - **Google ADK + MCP 서버 디커플링 아키텍처 (v2.0 고도화):** 초기 단일 프로세스 내 직접 Function Calling 바인딩 구조에서 모델 재학습 및 OOD 임계치 갱신 시 에이전트 코드의 변경 파급을 차단하기 위해, 도메인 추론·OOD·RAG 도구를 독립된 **표준 MCP 서버(`mcp_server.py`)**로 분리하고 **Google ADK(`adk_agent.py`)** 에이전트가 `MCPToolset`으로 동적 바인딩하여 호출하는 구조로 리팩토링
-- **2단계 Tool-Calling 및 경량 한국어 RAG:** `predict_and_detect_ood` 실행 후 분포 이탈 감지 시 `search_manual`을 통해 전력거래소 비상 매뉴얼(`char_wb` N-gram TF-IDF + 코사인 유사도)을 검색하여 근거 기반 대응 리포트 생성
+- **2단계 Tool-Calling 및 문맥 보존형 한국어 RAG:** `predict_and_detect_ood` 실행 후 분포 이탈 감지 시 `search_manual`을 통해 H2(`##`) 섹션 단위로 청킹된 전력거래소 비상 매뉴얼(`char_wb` N-gram TF-IDF + 코사인 유사도)을 검색하여 근거 기반 대응 리포트 생성
 - **고가용성 모델 폴백(Fallback):** `itertools.cycle` 기반 멀티 모델 순환 풀(`gemini-3.8-flash`, `gemini-3.5-flash-lite`, `gemini-3.6-flash`, `gemini-3.1-flash-lite`)을 적용해 API Rate Limit(429) 및 일시적 장애(503) 자동 대응
 
 ### 3. 실시간 수요 시뮬레이션 대시보드
@@ -75,6 +75,7 @@
 
 - **의존성 경량화 및 EC2 디스크·빌드 최적화:** 초기 프로토타이핑 단계에서 잔존하던 미사용 딥러닝·벡터DB 패키지(`torch`, `sentence-transformers`, `chromadb`)를 제거하고 경량 `scikit-learn` TF-IDF RAG 파이프라인으로 통합하여 Docker 이미지 용량 수 GB 절감 및 빌드 시간 40초대로 단축
 - **MCP 2.x 메이저 업데이트 호환성 대응:** `mcp` 2.x 릴리스로 인한 `FastMCP` 모듈 경로 변경(`ModuleNotFoundError`)을 진단하고, `requirements.txt` 버전 핀(`mcp[cli]>=1.2.0,<2.0.0`)을 명시하여 프로덕션 호환성 확보
+- **FastAPI 비동기 루프 및 MCP `stdio` 콜드 스타트 안정화:** FastAPI 비동기 이벤트 루프와 에이전트 호출 간 충돌을 전 구간 `async/await` 파이프라인으로 통일하고, 컨테이너 초기 기동 시 MCP `stdio` 연결 타임아웃 상향(5s→30s) 및 중첩 응답 파싱 가드레일을 적용해 `0 MW` 반환 오류 차단
 - **구버전 LLM 지원 종료(404) 대응 및 폴백 풀 최적화:** 신규 API 키에서 지원 종료된 구버전 모델(`gemini-2.5-flash`)을 제거하고 검증된 Gemini 3.x 4종 모델 풀로 재구성하여 불필요한 API 재시도 지연 제거
 
 ---
@@ -90,7 +91,7 @@
 │   ├── adk_agent.py        # Google ADK 기반 오케스트레이션 및 MCPToolset 연동 에이전트
 │   ├── mcp_server.py       # 독립 실행형 표준 MCP 서버 (수요 예측·OOD 판별 및 RAG 도구 제공)
 │   ├── energy_agent.py     # (Legacy v1) 단일 프로세스 기반 Function Calling 에이전트
-│   ├── rag_engine.py       # 문자 N-gram TF-IDF 기반 로컬 문서 검색 엔진
+│   ├── rag_engine.py       # H2 섹션 청킹 및 문자 N-gram TF-IDF 기반 로컬 문서 검색 엔진
 │   ├── restore_data.py     # 데이터 전처리, 지역 가중치 계산 및 모델 학습
 │   ├── cv_test.py          # 5-Fold 교차 검증 스크립트
 │   └── evaluate_model.py   # 최종 모델 성능 지표 평가 스크립트
