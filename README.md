@@ -4,7 +4,7 @@
 
 한국전력거래소의 시간별 전국 전력수요 데이터(8,760시간)와 기상청 ASOS 전국 관측소 기상 데이터를 결합하여 시간별 전력 수요를 예측하고, 학습 분포를 벗어난 극단적 이상기후(OOD) 입력 시 전력수급 경보 매뉴얼을 기반으로 대응 리포트를 생성하는 풀스택 AI 시스템입니다.
 
-- **Live Demo:** [[http://32.236.85.238](http://32.236.85.238)] *(AWS EC2 배포 중)*
+- **Live Demo:** [http://32.236.85.238](http://32.236.85.238) *(AWS EC2 배포 중)*
 
 ---
 
@@ -41,7 +41,7 @@
 - **정량적 OOD 가드레일:** 트리 모델의 외삽(Extrapolation) 한계를 보완하기 위해 학습 데이터 1%·99% 백분위수 임계치(기온 -7.4°C ~ 32.5°C, 습도 27.4% ~ 96.0%)를 기준으로 극단적 폭염·한파 입력을 실시간 탐지
 - **Google ADK + MCP 서버 디커플링 아키텍처 (v2.0 고도화):** 초기 단일 프로세스 내 직접 Function Calling 바인딩 구조에서 모델 재학습 및 OOD 임계치 갱신 시 에이전트 코드의 변경 파급을 차단하기 위해, 도메인 추론·OOD·RAG 도구를 독립된 **표준 MCP 서버(`mcp_server.py`)**로 분리하고 **Google ADK(`adk_agent.py`)** 에이전트가 `MCPToolset`으로 동적 바인딩하여 호출하는 구조로 리팩토링
 - **2단계 Tool-Calling 및 경량 한국어 RAG:** `predict_and_detect_ood` 실행 후 분포 이탈 감지 시 `search_manual`을 통해 전력거래소 비상 매뉴얼(`char_wb` N-gram TF-IDF + 코사인 유사도)을 검색하여 근거 기반 대응 리포트 생성
-- **고가용성 모델 폴백(Fallback):** `itertools.cycle` 기반 멀티 모델 순환 풀(`gemini-3.5-flash-lite`, `gemini-2.5-flash-lite`, `gemini-2.5-flash`)을 적용해 API Rate Limit(429) 및 일시적 장애(503) 자동 대응
+- **고가용성 모델 폴백(Fallback):** `itertools.cycle` 기반 멀티 모델 순환 풀(`gemini-3.8-flash`, `gemini-3.5-flash-lite`, `gemini-3.6-flash`, `gemini-3.1-flash-lite`)을 적용해 API Rate Limit(429) 및 일시적 장애(503) 자동 대응
 
 ### 3. 실시간 수요 시뮬레이션 대시보드
 - 기온·습도·시간·월·주말·공휴일 조건 조정에 따른 실시간 전력 수요 예측 및 과거 일자별 24시간 수요 추이 시각화
@@ -65,9 +65,17 @@
 ## 🛠️ Tech Stack
 
 - **Backend & ML:** Python, FastAPI, Uvicorn, Scikit-learn, Pandas, NumPy, Joblib
-- **AI Agent & RAG:** Google ADK (`google-adk`), MCP (`mcp`), Google GenAI SDK (Gemini API, Function Calling), Scikit-learn TF-IDF (`char_wb`)
+- **AI Agent & RAG:** Google ADK (`google-adk`), MCP (`mcp<2.0.0`, `FastMCP`), Google GenAI SDK (Gemini 3.x API, Function Calling), Scikit-learn TF-IDF (`char_wb`)
 - **Frontend:** React 18, TypeScript, Vite, Recharts
 - **Infra & Deployment:** AWS EC2 (Ubuntu), Docker, Docker Compose, Nginx (Reverse Proxy)
+
+---
+
+## 🔧 Troubleshooting & Optimization
+
+- **의존성 경량화 및 EC2 디스크·빌드 최적화:** 초기 프로토타이핑 단계에서 잔존하던 미사용 딥러닝·벡터DB 패키지(`torch`, `sentence-transformers`, `chromadb`)를 제거하고 경량 `scikit-learn` TF-IDF RAG 파이프라인으로 통합하여 Docker 이미지 용량 수 GB 절감 및 빌드 시간 40초대로 단축
+- **MCP 2.x 메이저 업데이트 호환성 대응:** `mcp` 2.x 릴리스로 인한 `FastMCP` 모듈 경로 변경(`ModuleNotFoundError`)을 진단하고, `requirements.txt` 버전 핀(`mcp[cli]>=1.2.0,<2.0.0`)을 명시하여 프로덕션 호환성 확보
+- **구버전 LLM 지원 종료(404) 대응 및 폴백 풀 최적화:** 신규 API 키에서 지원 종료된 구버전 모델(`gemini-2.5-flash`)을 제거하고 검증된 Gemini 3.x 4종 모델 풀로 재구성하여 불필요한 API 재시도 지연 제거
 
 ---
 
@@ -76,6 +84,7 @@
 ```text
 ├── backend/
 │   ├── docs/               # 전력수급 경보 및 이상기후 대응 매뉴얼 (RAG 지식베이스)
+│   ├── requirements.txt    # 경량화된 프로덕션 파이썬 패키지 목록
 │   ├── Dockerfile          # FastAPI 백엔드 컨테이너 빌드 설정
 │   ├── main.py             # FastAPI 추론 및 AI 에이전트 API 서버
 │   ├── adk_agent.py        # Google ADK 기반 오케스트레이션 및 MCPToolset 연동 에이전트
@@ -113,7 +122,7 @@ docker compose up -d --build
 cd backend
 python -m venv venv
 .\venv\Scripts\activate
-pip install fastapi uvicorn pandas numpy scikit-learn joblib python-dotenv google-genai google-adk mcp
+pip install -r requirements.txt
 python main.py
 ```
 

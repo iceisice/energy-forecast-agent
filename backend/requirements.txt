@@ -3,12 +3,9 @@ uvicorn
 scikit-learn
 pandas
 numpy
+joblib
 python-multipart
-langchain
-langchain-community
-langchain-google-genai
-chromadb
-sentence-transformers
 python-dotenv
-mcp[cli]>=1.2.0
+google-genai
+mcp[cli]>=1.2.0,<2.0.0
 google-adk>=0.1.0
