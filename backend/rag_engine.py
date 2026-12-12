@@ -39,11 +39,9 @@ class RAGEngine:
             with open(file_path, "r", encoding="utf-8") as f:
                 content = f.read()
 
-            # 빈 줄(\n\n) 대신 '## ' 섹션 단위로 청킹하여 제목과 본문 리스트가 분리되지 않도록 유지
             raw_sections = re.split(r'\n(?=##\s)', content)
             for sec in raw_sections:
                 sec = sec.strip()
-                # 제목이나 한 줄짜리 서문(60자 미만)만 있는 조각은 제외
                 if len(sec) < 60 or "\n" not in sec:
                     continue
                 cleaned_sec = self._clean_markdown(sec)
