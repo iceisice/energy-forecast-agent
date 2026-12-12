@@ -60,6 +60,27 @@ class ADKEnergyAgent:
 
         self.session_service = InMemorySessionService()
 
+    def _extract_payload(self, obj):
+        if isinstance(obj, str):
+            try:
+                return self._extract_payload(json.loads(obj))
+            except Exception:
+                return obj
+        if isinstance(obj, list):
+            extracted = [self._extract_payload(x) for x in obj]
+            if len(extracted) == 1:
+                return extracted[0]
+            return extracted
+        if isinstance(obj, dict):
+            if "result" in obj:
+                return self._extract_payload(obj["result"])
+            if "content" in obj:
+                return self._extract_payload(obj["content"])
+            if "text" in obj and len(obj) <= 2:
+                return self._extract_payload(obj["text"])
+            return {k: self._extract_payload(v) for k, v in obj.items()}
+        return obj
+
     async def _run_with_model(self, model_name: str, user_query: str) -> dict:
         agent = LlmAgent(
             name="grid_risk_adk_agent",
@@ -101,30 +122,20 @@ class ADKEnergyAgent:
                 for part in event.content.parts:
                     if part.function_response:
                         resp_name = part.function_response.name
-                        resp_data = part.function_response.response
+                        payload = self._extract_payload(part.function_response.response)
 
-                        if "predict_and_detect_ood" in resp_name and isinstance(resp_data, dict):
+                        if "predict_and_detect_ood" in resp_name:
                             tool_called = True
-                            payload = resp_data.get("result", resp_data)
-                            if isinstance(payload, str):
-                                try:
-                                    payload = json.loads(payload)
-                                except Exception:
-                                    payload = {}
                             if isinstance(payload, dict):
                                 prediction_val = float(payload.get("prediction_value", 0.0))
                                 is_ood_val = bool(payload.get("is_ood", False))
                                 ood_reason_val = str(payload.get("ood_reason", ""))
 
                         elif "search_manual" in resp_name:
-                            raw_docs = resp_data.get("result", resp_data) if isinstance(resp_data, dict) else resp_data
-                            if isinstance(raw_docs, str):
-                                try:
-                                    raw_docs = json.loads(raw_docs)
-                                except Exception:
-                                    raw_docs = [raw_docs]
-                            if isinstance(raw_docs, list):
-                                retrieved_docs = [str(d) for d in raw_docs]
+                            if isinstance(payload, list):
+                                retrieved_docs = [str(d) for d in payload]
+                            elif isinstance(payload, str) and payload:
+                                retrieved_docs = [payload]
 
                     elif part.text and event.is_final_response():
                         final_report_parts.append(part.text)
@@ -163,5 +174,5 @@ class ADKEnergyAgent:
             "error": f"모든 Gemini 폴백 모델({', '.join(self.model_pool)}) 호출에 실패했습니다. 마지막 오류: {last_error}"
         }
 
-    def analyze(self, user_query: str) -> dict:
-        return asyncio.run(self.analyze_async(user_query))
+    async def analyze(self, user_query: str) -> dict:
+        return await self.analyze_async(user_query)

@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { Activity, Thermometer, Clock, Calendar, AlertTriangle, CheckCircle2, Search, Droplets, HelpCircle, Info, Send, Bot, ShieldAlert, FileText } from 'lucide-react';
 import './App.css';
@@ -47,7 +47,7 @@ function App() {
   const fetchHistory = async () => {
     setLoading(true);
     try {
-      const response = await fetch(`http://localhost:8000/history?target_date=${targetDate}`);
+      const response = await fetch(`/api/history?target_date=${targetDate}`);
       const data = await response.json();
 
       if (Array.isArray(data) && data.length > 0) {
@@ -67,7 +67,7 @@ function App() {
 
   const handlePredict = async () => {
     try {
-      const response = await fetch('http://localhost:8000/predict', {
+      const response = await fetch('/api/predict', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -92,7 +92,7 @@ function App() {
     setAgentResult(null);
     setAgentError(null);
     try {
-      const response = await fetch('http://localhost:8000/api/agent/analyze', {
+      const response = await fetch('/api/agent/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query: agentQuery }),
@@ -104,7 +104,7 @@ function App() {
         setAgentResult(data);
       }
     } catch (error) {
-      setAgentError('백엔드 서버(localhost:8000) 연결에 실패했습니다.');
+      setAgentError('백엔드 API 서버 연결에 실패했습니다.');
     } finally {
       setAgentLoading(false);
     }
@@ -167,7 +167,7 @@ function App() {
           <div className="card stat-card">
             <div className="stat-header">
               <div className="stat-icon bg-blue"><Thermometer size={18} /></div>
-              <h3>가중 평균 기온 <Info size={14} title="지역별 전력 소비량 가중치 적용" /></h3>
+              <h3>가중 평균 기온 <span title="지역별 전력 소비량 가중치 적용"><Info size={14} /></span></h3>
             </div>
             <p className="stat-value tabular">
               {history.length > 0 ? (history.find(d => d.hour === Number(targetHour))?.temperature.toFixed(1) || history[0].temperature.toFixed(1)) : '--'}
