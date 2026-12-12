@@ -356,9 +356,9 @@ function App() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#1e40af', fontWeight: 700, fontSize: '0.9rem', marginBottom: '8px' }}>
                       <FileText size={16} /> RAG 참조 매뉴얼 근거 ({agentResult.retrieved_docs.length}건)
                     </div>
-                    <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.85rem', color: '#1e3a8a', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.85rem', color: '#1e3a8a', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                       {agentResult.retrieved_docs.map((doc, idx) => (
-                        <li key={idx} style={{ lineHeight: '1.45' }}>{doc}</li>
+                        <li key={idx} style={{ whiteSpace: 'pre-line', lineHeight: '1.55' }}>{doc}</li>
                       ))}
                     </ul>
                   </div>

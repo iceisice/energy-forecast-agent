@@ -1,7 +1,9 @@
 ﻿import os
+import re
 import glob
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
+
 
 class RAGEngine:
     def __init__(self, docs_path="docs"):
@@ -12,16 +14,40 @@ class RAGEngine:
         self.tfidf_matrix = None
         self._load_and_index()
 
+    def _clean_markdown(self, text: str) -> str:
+        # 1. 마크다운 헤더(## 2. 대응 매뉴얼 -> [2. 대응 매뉴얼]) 변환
+        text = re.sub(r'#{1,6}\s*(.+)', r'[\1]', text)
+        # 2. 굵은 글씨 기호(**) 제거
+        text = text.replace('**', '')
+        # 3. 상위 불릿(* 준비 (Preparation):)과 하위 불릿(  * 비상용...) 구분 정제
+        lines = []
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped:
+                continue
+            if line.startswith(("  *", "\t*", "  -", "\t-")):
+                # 하위 항목
+                cleaned = re.sub(r'^[\*\-]\s*', '  └ ', stripped)
+                lines.append(cleaned)
+            elif stripped.startswith(("*", "-")):
+                # 상위 항목
+                cleaned = re.sub(r'^[\*\-]\s*', '• ', stripped)
+                lines.append(cleaned)
+            else:
+                lines.append(stripped)
+        return "\n".join(lines)
+
     def _load_and_index(self):
         md_files = glob.glob(os.path.join(self.docs_path, "*.md"))
         for file_path in md_files:
             filename = os.path.basename(file_path)
             with open(file_path, "r", encoding="utf-8") as f:
                 content = f.read()
-            # 문단(## 또는 빈 줄) 단위로 청킹
+            # 문단(빈 줄) 단위로 청킹
             raw_sections = [s.strip() for s in content.split("\n\n") if len(s.strip()) > 20]
             for sec in raw_sections:
-                self.chunks.append(f"[{filename}] {sec}")
+                cleaned_sec = self._clean_markdown(sec)
+                self.chunks.append(f"[{filename}]\n{cleaned_sec}")
 
         if self.chunks:
             self.tfidf_matrix = self.vectorizer.fit_transform(self.chunks)
