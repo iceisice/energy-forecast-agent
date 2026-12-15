@@ -4,7 +4,7 @@
 
 한국전력거래소의 시간별 전국 전력수요 데이터(8,760시간)와 기상청 ASOS 전국 관측소 기상 데이터를 결합하여 시간별 전력 수요를 예측하고, 학습 분포를 벗어난 극단적 이상기후(OOD) 입력 시 전력수급 경보 매뉴얼을 기반으로 대응 리포트를 생성하는 풀스택 AI 시스템입니다.
 
-- **Live Demo:** [http://32.236.85.238](http://32.236.85.238) *(AWS EC2 배포 중)*
+- **Live Demo:** [https://32.236.85.238.sslip.io](https://32.236.85.238.sslip.io) *(AWS EC2 HTTPS 배포 중)*
 
 ---
 
@@ -27,7 +27,7 @@
                                     └─ 3단계: 라운드로빈 멀티 모델 풀 & 자동 폴백 리포트 생성
 ```
 
-*(배포 인프라: AWS EC2 Ubuntu 환경에서 Docker Compose 및 Nginx 리버스 프록시를 통해 80번 포트 단일 진입점으로 프론트엔드 정적 리소스 서빙 및 백엔드 API 라우팅 분리 구성)*
+*(배포 인프라: AWS EC2 Ubuntu 환경에서 Docker Compose 및 Nginx 리버스 프록시를 통해 80/443번 포트(HTTPS 강제 리다이렉트) 단일 진입점으로 프론트엔드 정적 리소스 서빙 및 백엔드 API 라우팅 분리 구성)*
 
 ---
 
@@ -64,10 +64,24 @@
 
 ## 🛠️ Tech Stack
 
-- **Backend & ML:** Python, FastAPI, Uvicorn, Scikit-learn, Pandas, NumPy, Joblib
+- **Backend & ML:** Python, FastAPI, Pydantic, Uvicorn, Scikit-learn, Pandas, NumPy, Joblib
 - **AI Agent & RAG:** Google ADK (`google-adk`), MCP (`mcp<2.0.0`, `FastMCP`), Google GenAI SDK (Gemini 3.x API, Function Calling), Scikit-learn TF-IDF (`char_wb`)
 - **Frontend:** React 18, TypeScript, Vite, Recharts
-- **Infra & Deployment:** AWS EC2 (Ubuntu), Docker, Docker Compose, Nginx (Reverse Proxy)
+- **Infra & Security:** AWS EC2 (Ubuntu), Docker, Docker Compose, Nginx (Reverse Proxy), Let's Encrypt (SSL/TLS)
+
+---
+
+## 🛡️ Security Hardening
+
+**KISA Python / JavaScript 시큐어코딩 가이드(2023)**, **OWASP Top 10**, **OWASP API Security Top 10(2023)**, **OWASP LLM Top 10**을 기준으로 서비스 아키텍처에 해당하는 보안 약점을 식별하고 전 구간 하드닝을 적용했습니다.
+
+| 보안 영역 | 적용 내용 | 검증 및 증빙 |
+| :--- | :--- | :--- |
+| **전송 구간 & 웹 헤더**<br>*(Nginx · Let's Encrypt)* | • HTTP(80)→HTTPS(443) 301 강제 리다이렉트 및 TLS 1.2/1.3 적용<br>• 6대 보안 헤더(HSTS `max-age=2592000`, CSP, X-Frame-Options, `nosniff`, Referrer-Policy, Permissions-Policy) 설정<br>• `server_tokens off`로 서버 버전 은닉 및 `client_max_body_size 1M` 제한 | • Qualys SSL Labs **A등급** (PQC 지원)<br>• SecurityHeaders **A+등급** |
+| **API 입력 검증 & 접근통제**<br>*(FastAPI · Pydantic)* | • `PredictRequest` 물리적 경계값(`-50~60°C`, `0~100%`) 및 `AgentRequest` 길이(`1~300자`)·제어 문자 정규식 필터링<br>• `ConfigDict(extra="forbid")`로 미정의 필드 차단 및 `/history` `datetime.date` 타입 파싱<br>• 운영 환경 `/docs`, `/redoc`, `/openapi.json` 비활성화 및 CORS 허용 출처 도메인 고정 | • 비정상·초과 필드 요청 `422` 차단<br>• `/api/docs` 접근 `404` 차단 |
+| **가용성 & 예외 마스킹**<br>*(Nginx · FastAPI)* | • Nginx `limit_req_zone` (`5r/s`, `burst=10`) 기반 IP별 요청 속도 제한 (OWASP API4 대응)<br>• 전역 예외 핸들러(`@app.exception_handler`)로 내부 트레이스백·`last_error` 노출 마스킹<br>• 모델·MCP 오류 또는 `0 MW` 이하 비정상 출력 시 오답 대신 `503 Service Unavailable` Fail-safe 반환 | • 연속 API 호출 초과 시 `429` 차단 확인 |
+| **컨테이너 & 시크릿 격리**<br>*(Docker · Git)* | • `backend/Dockerfile` 비루트 사용자(`appuser`, UID 1000) 실행 전환<br>• 백엔드 외부 포트 제거(`expose: ["8000"]`) 및 SSL 인증서 볼륨 읽기 전용(`:ro`) 마운트<br>• `GEMINI_API_KEY` `.env` 분리 및 `.dockerignore`·`.gitignore` 등록 | • 컨테이너 `whoami` → `appuser` 확인<br>• Git 커밋 이력 전수 점검 시크릿 유출 0건 |
+| **AI 에이전트 & RAG 보안**<br>*(ADK · MCP)* | • `ADKEnergyAgent` 시스템 프롬프트에 역할 변경·시스템 지침·환경변수 공개 거부 가드레일 명시 (OWASP LLM01 대응)<br>• MCP `stdio` 통신 타임아웃(`30.0s`) 설정으로 무한 대기 차단 및 RAG 경로(`docs/*.md`) 내부 고정 | • 프롬프트 인젝션 및 경로 순회 완화 |
 
 ---
 
@@ -86,9 +100,10 @@
 ├── backend/
 │   ├── docs/               # 전력수급 경보 및 이상기후 대응 매뉴얼 (RAG 지식베이스)
 │   ├── requirements.txt    # 경량화된 프로덕션 파이썬 패키지 목록
-│   ├── Dockerfile          # FastAPI 백엔드 컨테이너 빌드 설정
-│   ├── main.py             # FastAPI 추론 및 AI 에이전트 API 서버
-│   ├── adk_agent.py        # Google ADK 기반 오케스트레이션 및 MCPToolset 연동 에이전트
+│   ├── Dockerfile          # 비루트(appuser) 기반 FastAPI 백엔드 컨테이너 설정
+│   ├── .dockerignore       # 이미지 빌드 시 .env 및 불필요 파일 유입 차단
+│   ├── main.py             # Pydantic 엄격 검증·전역 예외 마스킹·Fail-safe 적용 API 서버
+│   ├── adk_agent.py        # Google ADK 기반 오케스트레이션, 가드레일 및 MCPToolset 연동
 │   ├── mcp_server.py       # 독립 실행형 표준 MCP 서버 (수요 예측·OOD 판별 및 RAG 도구 제공)
 │   ├── energy_agent.py     # (Legacy v1) 단일 프로세스 기반 Function Calling 에이전트
 │   ├── rag_engine.py       # H2 섹션 청킹 및 문자 N-gram TF-IDF 기반 로컬 문서 검색 엔진
@@ -99,8 +114,9 @@
 │   ├── public/             # 지역 전력 소비 가중 평균 기온 산정 근거 안내 페이지
 │   ├── src/                # React + TypeScript 시뮬레이터 및 리스크 분석 대시보드
 │   ├── Dockerfile          # React 빌드 및 Nginx 멀티스테이지 이미지 설정
-│   └── nginx.conf          # 정적 파일 서빙 및 /api 리버스 프록시 설정
-└── docker-compose.yml      # 프론트엔드·백엔드 멀티 컨테이너 오케스트레이션
+│   └── nginx.conf          # HTTPS 리다이렉트, 6대 보안 헤더, Rate Limiting 및 /api 프록시 설정
+├── .dockerignore           # 루트 컨텍스트 시크릿 제외 설정
+└── docker-compose.yml      # 포트 격리 및 읽기 전용 인증서 볼륨 적용 컨테이너 오케스트레이션
 ```
 
 ---
