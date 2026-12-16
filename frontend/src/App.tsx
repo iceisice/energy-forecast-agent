@@ -33,6 +33,8 @@ function App() {
   const [inputMonth, setInputMonth] = useState<string>('8');
   const [inputHour, setInputHour] = useState<string>('14');
   const [isWeekend, setIsWeekend] = useState<number>(0);
+  const [prediction, setPrediction] = useState<number | null>(null);
+  const [predictError, setPredictError] = useState<string | null>(null);
 
   // Agent State
   const [agentQuery, setAgentQuery] = useState('');
@@ -65,7 +67,18 @@ function App() {
     }
   };
 
+const formatApiError = (detail: unknown, fallback: string): string => {
+    if (typeof detail === 'string') return detail;
+    if (Array.isArray(detail)) {
+      return detail
+        .map((err: any) => err?.msg || JSON.stringify(err))
+        .join(', ');
+    }
+    return fallback;
+  };
+
   const handlePredict = async () => {
+    setPredictError(null);
     try {
       const response = await fetch('/api/predict', {
         method: 'POST',
@@ -80,9 +93,18 @@ function App() {
         }),
       });
       const data = await response.json();
+      if (!response.ok || typeof data.prediction !== 'number') {
+        setPrediction(null);
+        setPredictError(
+          formatApiError(data.detail, '입력값이 허용 범위를 벗어났습니다. 조건을 다시 확인해 주세요.')
+        );
+        return;
+      }
       setPrediction(data.prediction);
     } catch (error) {
       console.error('Error predicting:', error);
+      setPrediction(null);
+      setPredictError('예측 서버 통신 중 오류가 발생했습니다.');
     }
   };
 
@@ -99,7 +121,9 @@ function App() {
       });
       const data = await response.json();
       if (!response.ok || data.detail || data.error) {
-        setAgentError(data.detail || data.error || '분석 중 오류가 발생했습니다.');
+        setAgentError(
+          formatApiError(data.detail || data.error, '분석 중 오류가 발생했습니다.')
+        );
       } else {
         setAgentResult(data);
       }
@@ -109,7 +133,6 @@ function App() {
       setAgentLoading(false);
     }
   };
-
   const handleNumberChange = (setter: React.Dispatch<React.SetStateAction<string>>, value: string) => {
     if (value === '' || /^-?\d*\.?\d*$/.test(value)) {
       if (value.length > 1 && value.startsWith('0') && value[1] !== '.') {
@@ -267,7 +290,11 @@ function App() {
 
           <div className="card result-card">
             <h2><Calendar size={20} color="#1e3a8a" /> 분석 결과 보고</h2>
-            {prediction !== null ? (
+            {predictError ? (
+              <div style={{ background: '#fef2f2', color: '#b91c1c', padding: '16px', borderRadius: '8px', border: '1px solid #fecaca', marginTop: '12px', fontSize: '0.92rem', lineHeight: '1.5' }}>
+                <strong>입력값 검증 차단 (422):</strong> {predictError}
+              </div>
+            ) : prediction !== null ? (
               <div className="result-display">
                 <p className="result-label">지역별 비중 반영 예상 수요</p>
                 <p className="result-value tabular">{prediction.toLocaleString()}<span className="unit">MW</span></p>
