@@ -339,7 +339,7 @@ const formatApiError = (detail: unknown, fallback: string): string => {
             <div className="agent-input-group" style={{ display: 'flex', gap: '8px' }}>
               <input
                 type="text"
-                placeholder="예: 내일 기온 38도, 습도 80%일 때 전력 수요 예측하고 리스크 분석해 줘"
+                placeholder="예: 8월 평일 오후 2시, 기온 28도, 습도 65%일 때 전력 수요 예측하고 리스크 분석해 줘"
                 value={agentQuery}
                 onChange={(e) => setAgentQuery(e.target.value)}
                 style={{ flex: 1, padding: '12px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.95rem' }}
