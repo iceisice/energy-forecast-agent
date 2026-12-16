@@ -33,7 +33,6 @@ function App() {
   const [inputMonth, setInputMonth] = useState<string>('8');
   const [inputHour, setInputHour] = useState<string>('14');
   const [isWeekend, setIsWeekend] = useState<number>(0);
-  const [prediction, setPrediction] = useState<number | null>(null);
   const [predictError, setPredictError] = useState<string | null>(null);
 
   // Agent State
