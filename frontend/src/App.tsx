@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { Activity, Thermometer, Clock, Calendar, AlertTriangle, CheckCircle2, Search, Droplets, HelpCircle, Info, Send, Bot, ShieldAlert, FileText } from 'lucide-react';
 import './App.css';
@@ -23,15 +23,15 @@ interface AgentAnalysisResult {
 function App() {
   const [history, setHistory] = useState<HistoryData[]>([]);
   const [prediction, setPrediction] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   const [targetDate, setTargetDate] = useState('2025-08-05');
   const [targetHour, setTargetHour] = useState('14');
 
-  const [inputTemp, setInputTemp] = useState<string>('25');
-  const [inputHumidity, setInputHumidity] = useState<string>('60');
+  const [inputTemp, setInputTemp] = useState<string>('');
+  const [inputHumidity, setInputHumidity] = useState<string>('');
   const [inputMonth, setInputMonth] = useState<string>('8');
-  const [inputHour, setInputHour] = useState<string>('14');
+  const [inputHour, setInputHour] = useState<string>('');
   const [isWeekend, setIsWeekend] = useState<number>(0);
   const [predictError, setPredictError] = useState<string | null>(null);
 
@@ -41,9 +41,6 @@ function App() {
   const [agentError, setAgentError] = useState<string | null>(null);
   const [agentLoading, setAgentLoading] = useState(false);
 
-  useEffect(() => {
-    fetchHistory();
-  }, []);
 
   const fetchHistory = async () => {
     setLoading(true);
