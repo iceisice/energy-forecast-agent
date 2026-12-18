@@ -57,12 +57,14 @@ jobs:
             EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
             EC2_HOST: ${{ secrets.EC2_HOST }}
             EC2_USERNAME: ${{ secrets.EC2_USERNAME }}
+            EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
           run: |
             mkdir -p ~/.ssh
             echo "$EC2_SSH_KEY" | tr -d ' \n\r' | base64 -d > ~/.ssh/deploy_key
             chmod 600 ~/.ssh/deploy_key
-            ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
-            ssh -T -i ~/.ssh/deploy_key "${EC2_USERNAME}@${EC2_HOST}" << 'EOF'
+            printf "%s\n" "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
+            chmod 644 ~/.ssh/known_hosts
+            ssh -o StrictHostKeyChecking=yes -T -i ~/.ssh/deploy_key "${EC2_USERNAME}@${EC2_HOST}" << 'EOF'
               set -e
               cd ~/energy-forecast-agent
               git pull origin main
