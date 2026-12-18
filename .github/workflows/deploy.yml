@@ -49,19 +49,23 @@ jobs:
           npm run build
 
   cd-deploy:
-    needs: ci-check
-    runs-on: ubuntu-latest
-    steps:
-      - name: Deploy to AWS EC2 via SSH
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USERNAME }}
-          key: ${{ secrets.EC2_SSH_KEY }}
-          fingerprint: ${{ secrets.EC2_HOST_FINGERPRINT }}
-          script: |
-            set -e
-            cd ~/energy-forecast-agent
-            git pull origin main
-            docker compose up -d --build
-            docker image prune -f
+      needs: ci-check
+      runs-on: ubuntu-latest
+      steps:
+        - name: Deploy to AWS EC2 via SSH
+          env:
+            EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+            EC2_HOST: ${{ secrets.EC2_HOST }}
+            EC2_USERNAME: ${{ secrets.EC2_USERNAME }}
+          run: |
+            mkdir -p ~/.ssh
+            printf "%s\n" "$EC2_SSH_KEY" > ~/.ssh/deploy_key
+            chmod 600 ~/.ssh/deploy_key
+            ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+            ssh -i ~/.ssh/deploy_key "${EC2_USERNAME}@${EC2_HOST}" << 'EOF'
+              set -e
+              cd ~/energy-forecast-agent
+              git pull origin main
+              docker compose up -d --build
+              docker image prune -f
+            EOF
