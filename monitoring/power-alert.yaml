@@ -1,0 +1,168 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: 전력 수요 예측 서비스 외부 점검 및 디스코드 장애 알림
+
+Parameters:
+  BaseUrl:
+    Type: String
+    Default: https://32.236.85.238.sslip.io
+    Description: 점검할 서비스 주소 (끝에 / 없이)
+  WebhookParameterName:
+    Type: String
+    Default: /power-alert/webhook
+    Description: 디스코드 웹훅 주소를 넣어 둔 Parameter Store 이름 (SecureString)
+
+Resources:
+  # 직전 상태. 상태가 바뀔 때만 알리기 위해 저장한다.
+  StateParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: /power-alert/state
+      Type: String
+      Value: '{"status": "OK"}'
+
+  FunctionLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/power-alert
+      RetentionInDays: 14
+
+  # 웹훅과 상태 값만 읽고, 상태 값만 쓸 수 있는 권한
+  FunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: power-alert
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${WebhookParameterName}
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/power-alert/state
+              - Effect: Allow
+                Action: ssm:PutParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/power-alert/state
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/power-alert:*"
+
+  CheckFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: FunctionLogs
+    Properties:
+      FunctionName: power-alert
+      Runtime: python3.13
+      Handler: index.handler
+      Role: !GetAtt FunctionRole.Arn
+      Timeout: 55
+      MemorySize: 128
+      Environment:
+        Variables:
+          BASE_URL: !Ref BaseUrl
+          WEBHOOK_PARAM: !Ref WebhookParameterName
+          STATE_PARAM: /power-alert/state
+      Code:
+        ZipFile: |
+          import json, os, time, urllib.error, urllib.request
+          from datetime import datetime, timedelta, timezone
+          import boto3
+
+          BASE_URL = os.environ["BASE_URL"]
+          ssm = boto3.client("ssm")
+          KST = timezone(timedelta(hours=9))
+          SAMPLE = {"temperature": 30, "humidity": 60, "hour": 14,
+                    "month": 8, "is_weekend": 0, "is_holiday": 0}
+
+
+          def request(url, body=None):
+              data = json.dumps(body).encode() if body is not None else None
+              req = urllib.request.Request(url, data=data, headers={
+                  "Content-Type": "application/json", "User-Agent": "power-alert/1.0"})
+              with urllib.request.urlopen(req, timeout=8) as res:
+                  return res.read()
+
+
+          def check():
+              """정상이면 None, 이상이면 원인을 돌려준다."""
+              for name, path, body in (("화면", "/", None),
+                                       ("예측 API", "/api/predict", SAMPLE)):
+                  try:
+                      raw = request(BASE_URL + path, body)
+                      if body and not json.loads(raw)["prediction"] > 0:
+                          return f"예측값 이상: {json.loads(raw)['prediction']} MW"
+                  except urllib.error.HTTPError as e:
+                      return f"{name} 오류 응답: HTTP {e.code}"
+                  except OSError as e:
+                      return f"{name} 접속 실패: {getattr(e, 'reason', e)}"
+                  except Exception as e:
+                      return f"{name} 응답 형식 이상: {e!r}"
+              return None
+
+
+          def notify(text):
+              url = ssm.get_parameter(Name=os.environ["WEBHOOK_PARAM"],
+                                      WithDecryption=True)["Parameter"]["Value"]
+              request(url, {"content": text[:1900]})
+
+
+          def save(state):
+              ssm.put_parameter(Name=os.environ["STATE_PARAM"], Overwrite=True,
+                                Value=json.dumps(state, ensure_ascii=False))
+
+
+          def handler(event, context):
+              if event.get("test"):
+                  notify("🔔 전력 예측 서비스 알림 연결 확인")
+                  return "sent"
+              began = int(time.time())
+              problem = check()
+              if problem:
+                  time.sleep(5)  # 순간적인 끊김은 한 번 더 확인해 거른다
+                  problem = check()
+              state = json.loads(ssm.get_parameter(
+                  Name=os.environ["STATE_PARAM"])["Parameter"]["Value"])
+              was_down = state["status"] == "DOWN"
+              print(json.dumps({"problem": problem, "was_down": was_down},
+                               ensure_ascii=False))
+              # 알림을 먼저 보낸다. 전송에 실패하면 상태가 그대로라 다음 점검 때 다시 보낸다.
+              if problem and not was_down:
+                  at = datetime.fromtimestamp(began, KST).strftime("%m-%d %H:%M:%S")
+                  notify(f"🔴 전력 예측 서비스 장애\n원인: {problem}\n감지: {at}")
+                  save({"status": "DOWN", "since": began})
+              elif was_down and not problem:
+                  sec = int(time.time()) - state["since"]
+                  notify(f"🟢 전력 예측 서비스 복구\n감지 후 복구까지: {sec // 60}분 {sec % 60}초")
+                  save({"status": "OK"})
+              return problem or "OK"
+
+  # 실패 시 같은 점검을 겹쳐 재시도하지 않는다. 1분 뒤 다음 점검이 대신한다.
+  NoRetry:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref CheckFunction
+      Qualifier: $LATEST
+      MaximumRetryAttempts: 0
+      MaximumEventAgeInSeconds: 60
+
+  EveryMinute:
+    Type: AWS::Events::Rule
+    Properties:
+      ScheduleExpression: rate(1 minute)
+      Targets:
+        - Id: check
+          Arn: !GetAtt CheckFunction.Arn
+
+  AllowSchedule:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref CheckFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt EveryMinute.Arn
