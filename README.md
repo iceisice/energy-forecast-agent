@@ -16,7 +16,7 @@
        ▼ (선형 보간 결측치 복원 · 17개 시·도 전력 소비 비중 가중 평균 · 공휴일 매핑)
 [OOD Guardrail & Detector (1%·99% 백분위수 기준 분포 이탈 판별)]
        │
-       ├── (정상 분포 범위 내) ──► [RandomForestRegressor (MAE 718.36 MW / 5-Fold CV 96.95%)]
+       ├── (정상 분포 범위 내) ──► [RandomForestRegressor (5-Fold CV 정확도 96.95% / MAE 1,906.74 MW)]
        │                                  │
        │                                  ▼
        │                         FastAPI (/predict, /history) ──► React + TypeScript 관제 대시보드
@@ -51,14 +51,18 @@
 
 ## 📊 Model Performance Evolution
 
-| 버전 | 적용 피처 및 튜닝 | 성능 (MAE / 정확도) | 비고 |
-| :--- | :--- | :--- | :--- |
-| **v1 (Baseline)** | 단순 전국 평균 기온 + 시간 | MAE 1,992.19 MW / 96.82% | 초기 기준 모델 |
-| **v2 (Weighted Temp)** | 17개 시·도 전력 소비 비중 가중 기온 도입 | MAE 987.00 MW / 98.42% | 오차 50.5% 감축 |
-| **v3 (Multi-Feature)** | 가중 습도 + 월(계절성) + `min_samples_leaf=1` | MAE 855.91 MW / 98.62% | 미세 기상 변화 포착 |
-| **v4 (Production)** | 2025년 특수 공휴일 매핑(`is_holiday`) 통합 | **MAE 718.36 MW / 98.85%** | 초기 대비 오차 64% 감축 |
+학습에 쓰지 않은 20% 자료로 채점한 결과입니다(8:2 분할, `random_state=42`). 입력 피처를 하나씩 늘리며 같은 조건으로 비교했습니다.
 
-- **일반화 검증 (5-Fold Cross-Validation):** 전체 데이터 8:2 분할 5회 교차 검증 결과 **평균 정확도 96.95%** (표준편차 0.0525) 달성
+| 단계 | 입력 피처 | MAE | 정확도 (100−MAPE) |
+| :--- | :--- | :--- | :--- |
+| 1 | 가중 기온 + 시간 | 5,514 MW | 91.2% |
+| 2 | + 주말 여부 | 3,813 MW | 93.9% |
+| 3 | + 가중 습도, 월(계절성) | 2,382 MW | 96.1% |
+| **4 (현재)** | **+ 공휴일 여부(`is_holiday`)** | **1,962 MW** | **96.8%** |
+
+- **오차 감소:** 1단계 대비 MAE 약 64% 감소
+- **5-Fold 교차 검증:** 평균 정확도 **96.95%** (표준편차 0.05%p), 평균 MAE 1,907 MW (`backend/cv_test.py`)
+- **날짜 단위 검증:** 시간 단위로 섞어 나누면 앞뒤 시간이 학습 자료에 남습니다. 무작위로 고른 73일을 통째로 제외하고 채점하면 MAE 2,757 MW, 정확도 95.6%입니다.
 
 ---
 
@@ -66,7 +70,7 @@
 
 - **Backend & ML:** Python, FastAPI, Pydantic, Uvicorn, Scikit-learn, Pandas, NumPy, Joblib
 - **AI Agent & RAG:** Google ADK (`google-adk`), MCP (`mcp<2.0.0`, `FastMCP`), Google GenAI SDK (Gemini 3.x API, Function Calling), Scikit-learn TF-IDF (`char_wb`)
-- **Frontend:** React 18, TypeScript, Vite, Recharts
+- **Frontend:** React 19, TypeScript, Vite, Recharts
 - **Infra & Security:** AWS EC2 (Ubuntu), Docker, Docker Compose, Nginx (Reverse Proxy), Let's Encrypt (SSL/TLS)
 
 ---
