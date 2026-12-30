@@ -3,6 +3,7 @@ import os
 import sys
 import json
 import asyncio
+import itertools
 from dotenv import load_dotenv
 
 from google.adk.agents import LlmAgent
@@ -21,13 +22,14 @@ class ADKEnergyAgent:
         if self.api_key:
             os.environ["GEMINI_API_KEY"] = self.api_key
 
-        self.model_pool = [
+        self.primary_model = "gemini-3.1-flash-lite"
+        self.fallback_pool = [
             "gemini-3.5-flash-lite",
-            "gemini-3.1-flash-lite",
             "gemini-3.6-flash",
             "gemini-3.8-flash",
         ]
-        self.model_timeout = 14.0
+        self.fallback_cycle = itertools.cycle(self.fallback_pool)
+        self.model_timeout = 20.0
 
         base_dir = os.path.dirname(os.path.abspath(__file__))
         mcp_server_script = os.path.join(base_dir, "mcp_server.py")
@@ -171,7 +173,8 @@ class ADKEnergyAgent:
 
         last_error = None
         await self.mcp_toolset.get_tools()
-        for model_name in self.model_pool:
+        for attempt in range(1 + len(self.fallback_pool)):
+            model_name = self.primary_model if attempt == 0 else next(self.fallback_cycle)
             try:
                 print(f"[ADKEnergyAgent] Attempting model via MCP: {model_name}")
                 return await asyncio.wait_for(
