@@ -14,8 +14,8 @@ load_dotenv()
 # 학습 데이터(energy_data.csv) 1% / 99% 백분위수 기반 OOD 임계치 상수
 TEMP_MIN = -7.4
 TEMP_MAX = 32.5
-HUMI_MIN = 27.4
-HUMI_MAX = 96.0
+HUMI_MIN = 28.0
+HUMI_MAX = 95.3
 
 
 class EnergyAgent:

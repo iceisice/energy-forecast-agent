@@ -14,8 +14,8 @@ rag_engine = RAGEngine()
 
 TEMP_MIN = -7.4
 TEMP_MAX = 32.5
-HUMI_MIN = 27.4
-HUMI_MAX = 96.0
+HUMI_MIN = 28.0
+HUMI_MAX = 95.3
 
 
 @mcp.tool()
@@ -29,7 +29,7 @@ def predict_and_detect_ood(
 ) -> dict:
     """
     기상(기온, 습도) 및 시간/달력 피처를 받아 전국 전력 수요(MW)를 예측하고
-    학습 데이터 백분위수(-7.4~32.5°C, 27.4~96.0%) 기반 OOD 분포 이탈 여부를 판별합니다.
+    학습 데이터 백분위수(-7.4~32.5°C, 28.0~95.3%) 기반 OOD 분포 이탈 여부를 판별합니다.
     """
     is_ood = False
     reasons = []
