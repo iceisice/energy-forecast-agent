@@ -14,17 +14,17 @@
 [공공데이터 (전력거래소 수요 + 기상청 ASOS)]
        │
        ▼ (선형 보간 결측치 복원 · 17개 시·도 전력 소비 비중 가중 평균 · 공휴일 매핑)
-[OOD Guardrail & Detector (1%·99% 백분위수 기준 분포 이탈 판별)]
+[RandomForestRegressor 학습 (5-Fold CV 정확도 96.95% / MAE 1,906.74 MW)]
        │
-       ├── (정상 분포 범위 내) ──► [RandomForestRegressor (5-Fold CV 정확도 96.95% / MAE 1,906.74 MW)]
-       │                                  │
-       │                                  ▼
-       │                         FastAPI (/predict, /history) ──► React + TypeScript 관제 대시보드
+       ▼
+[React + TypeScript 관제 대시보드] ──► Nginx ──► FastAPI
        │
-       └── (분포 이탈 OOD 감지) ─► [Google ADK Agent (/api/agent/analyze)]
-                                    ├─ 1단계: MCP Server (mcp_server.py) 분리 연동 (stdio / MCPToolset)
-                                    ├─ 2단계: H2 섹션 청킹 기반 TF-IDF 로컬 RAG 매뉴얼 검색
-                                    └─ 3단계: 라운드로빈 멀티 모델 풀 & 자동 폴백 리포트 생성
+       ├── (수요 시뮬레이터) ──► /predict, /history ──► 수요 예측값 · 과거 수요 조회
+       │
+       └── (AI 리스크 진단) ───► /api/agent/analyze ──► [Google ADK Agent]
+                                    ├─ 1단계: 수요 예측 + OOD 판별 (1%·99% 백분위수 기준) ┐ MCP Server
+                                    ├─ 2단계: H2 섹션 청킹 기반 TF-IDF 매뉴얼 검색(RAG)    ┘ (mcp_server.py, stdio)
+                                    └─ 3단계: 리포트 생성 (라운드로빈 멀티 모델 풀 & 자동 폴백)
 ```
 
 *(배포 인프라: AWS EC2 Ubuntu 환경에서 Docker Compose 및 Nginx 리버스 프록시를 통해 80/443번 포트(HTTPS 강제 리다이렉트) 단일 진입점으로 프론트엔드 정적 리소스 서빙 및 백엔드 API 라우팅 분리 구성)*
@@ -38,13 +38,13 @@
 - **시계열 무결성 및 특수 공휴일 처리:** 선형 보간법(Linear Interpolation)으로 기상 결측치를 복원하고, 2025년 법정·대체공휴일 맵(Manual Holiday Map)을 통합하여 연휴 기간 수요 급감 오차 방어
 
 ### 2. OOD(분포 이탈) 탐지 & Google ADK·MCP 기반 AI 리스크 진단 에이전트
-- **정량적 OOD 가드레일:** 트리 모델의 외삽(Extrapolation) 한계를 보완하기 위해 학습 데이터 1%·99% 백분위수 임계치(기온 -7.4°C ~ 32.5°C, 습도 27.4% ~ 96.0%)를 기준으로 극단적 폭염·한파 입력을 실시간 탐지
+- **정량적 OOD 가드레일:** 트리 모델의 외삽(Extrapolation) 한계를 보완하기 위해 학습 데이터 1%·99% 백분위수 임계치(기온 -7.4°C ~ 32.5°C, 습도 27.4% ~ 96.0%)를 기준으로 극단적 폭염·한파 입력을 탐지 (AI 리스크 진단에서 수행)
 - **Google ADK + MCP 서버 디커플링 아키텍처 (v2.0 고도화):** 초기 단일 프로세스 내 직접 Function Calling 바인딩 구조에서 모델 재학습 및 OOD 임계치 갱신 시 에이전트 코드의 변경 파급을 차단하기 위해, 도메인 추론·OOD·RAG 도구를 독립된 **표준 MCP 서버(`mcp_server.py`)**로 분리하고 **Google ADK(`adk_agent.py`)** 에이전트가 `MCPToolset`으로 동적 바인딩하여 호출하는 구조로 리팩토링
-- **2단계 Tool-Calling 및 문맥 보존형 한국어 RAG:** `predict_and_detect_ood` 실행 후 분포 이탈 감지 시 `search_manual`을 통해 H2(`##`) 섹션 단위로 청킹된 전력거래소 비상 매뉴얼(`char_wb` N-gram TF-IDF + 코사인 유사도)을 검색하여 근거 기반 대응 리포트 생성
+- **2단계 Tool-Calling 및 문맥 보존형 한국어 RAG:** `predict_and_detect_ood`로 수요와 분포 이탈 여부를 확인한 뒤 `search_manual`을 통해 H2(`##`) 섹션 단위로 청킹된 전력거래소 비상 매뉴얼(`char_wb` N-gram TF-IDF + 코사인 유사도)을 검색하여 근거 기반 대응 리포트 생성
 - **고가용성 모델 폴백(Fallback):** `itertools.cycle` 기반 멀티 모델 순환 풀(`gemini-3.8-flash`, `gemini-3.5-flash-lite`, `gemini-3.6-flash`, `gemini-3.1-flash-lite`)을 적용해 API Rate Limit(429) 및 일시적 장애(503) 자동 대응
 
 ### 3. 실시간 수요 시뮬레이션 대시보드
-- 기온·습도·시간·월·주말·공휴일 조건 조정에 따른 실시간 전력 수요 예측 및 과거 일자별 24시간 수요 추이 시각화
+- 기온·습도·시간·월·주말 조건 조정에 따른 실시간 전력 수요 예측 및 과거 일자별 24시간 수요 추이 시각화
 - 자연어 질의 기반 AI 리스크 진단 에이전트 인터페이스 제공
 
 ---
