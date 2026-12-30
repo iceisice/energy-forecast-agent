@@ -3,7 +3,6 @@ import os
 import sys
 import json
 import asyncio
-import itertools
 from dotenv import load_dotenv
 
 from google.adk.agents import LlmAgent
@@ -28,7 +27,7 @@ class ADKEnergyAgent:
             "gemini-3.6-flash",
             "gemini-3.8-flash",
         ]
-        self.model_cycle = itertools.cycle(self.model_pool)
+        self.model_timeout = 14.0
 
         base_dir = os.path.dirname(os.path.abspath(__file__))
         mcp_server_script = os.path.join(base_dir, "mcp_server.py")
@@ -171,14 +170,17 @@ class ADKEnergyAgent:
             return {"error": "GEMINI_API_KEY가 서버 환경 변수(.env)에 설정되지 않았습니다."}
 
         last_error = None
-        for _ in range(len(self.model_pool)):
-            model_name = next(self.model_cycle)
+        await self.mcp_toolset.get_tools()
+        for model_name in self.model_pool:
             try:
                 print(f"[ADKEnergyAgent] Attempting model via MCP: {model_name}")
-                return await self._run_with_model(model_name, user_query)
+                return await asyncio.wait_for(
+                    self._run_with_model(model_name, user_query),
+                    timeout=self.model_timeout,
+                )
             except Exception as e:
                 last_error = e
-                print(f"[ADKEnergyAgent] Model {model_name} failed: {e}. Switching to next model...")
+                print(f"[ADKEnergyAgent] Model {model_name} failed: {e!r}. Switching to next model...")
 
         raise RuntimeError("All fallback models failed")
 
